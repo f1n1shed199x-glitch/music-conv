@@ -136,24 +136,26 @@ export function OnlineSongSearchView({
     setLoadingPlayId(song.id);
     setConvertError(null);
 
-    const directUrl = getDirectAudioUrl(song.audioUrl);
-    let retriedViaProxy = false;
+    // Use same-origin Cloudflare Pages Function stream first so preview works without a VPN/proxy
+    const primaryUrl = getProxiedPreviewUrl(song.audioUrl);
+    const fallbackUrl = getDirectAudioUrl(song.audioUrl);
+    let retriedDirect = false;
 
-    const audio = new Audio(directUrl);
+    const audio = new Audio(primaryUrl);
     audioRef.current = audio;
 
     const isStillActive = () =>
       playSessionRef.current === sessionId && audioRef.current === audio;
 
-    const tryProxyFallback = () => {
-      if (!isStillActive() || retriedViaProxy) {
+    const tryDirectFallback = () => {
+      if (!isStillActive() || retriedDirect) {
         if (!isStillActive()) {
           audio.pause();
         }
         return false;
       }
-      retriedViaProxy = true;
-      audio.src = getProxiedPreviewUrl(song.audioUrl);
+      retriedDirect = true;
+      audio.src = fallbackUrl;
       void audio.play().catch(() => {
         if (!isStillActive()) {
           audio.pause();
@@ -182,7 +184,7 @@ export function OnlineSongSearchView({
         audio.pause();
         return;
       }
-      if (tryProxyFallback()) return;
+      if (tryDirectFallback()) return;
       stopAudio();
       setConvertError(`《${song.title}》在线试听加载失败，建议直接尝试另一条音轨资源。`);
     };
@@ -192,7 +194,7 @@ export function OnlineSongSearchView({
         audio.pause();
         return;
       }
-      if (tryProxyFallback()) return;
+      if (tryDirectFallback()) return;
       stopAudio();
     });
   };
@@ -599,6 +601,10 @@ export function OnlineSongSearchView({
                         src={song.coverUrl || ASSETS.archivalCdHero}
                         alt={`${song.title} 封面`}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.onerror = null;
+                          e.currentTarget.src = ASSETS.archivalCdHero;
+                        }}
                         className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-zinc-300 bg-zinc-200 shrink-0 grayscale-[25%]"
                       />
                       <div className="min-w-0 space-y-1">
