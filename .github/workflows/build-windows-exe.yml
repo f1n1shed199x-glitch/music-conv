@@ -29,13 +29,15 @@ jobs:
 
       - name: Install web dependencies & build frontend
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Install desktop Electron dependencies & package Windows Portable .exe
         working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run dist:win
 
       - name: Upload Windows Portable .exe artifact

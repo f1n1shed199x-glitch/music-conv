@@ -16,6 +16,7 @@ interface PagesContext {
   request: Request;
   env?: {
     GITHUB_REPO?: string;
+    GITHUB_TOKEN?: string;
   };
   params: {
     path?: string | string[];
@@ -37,15 +38,28 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   const rawPath = context.params?.path;
   const route = Array.isArray(rawPath) ? rawPath.join('/') : rawPath || '';
   const configuredRepo = context.env?.GITHUB_REPO;
+  const githubToken = context.env?.GITHUB_TOKEN;
 
   if (route === 'info') {
-    const info = await fetchDesktopReleaseInfo(configuredRepo);
-    return jsonResponse(info, 200, 180);
+    const info = await fetchDesktopReleaseInfo(configuredRepo, githubToken);
+    return jsonResponse(
+      {
+        available: info.available,
+        repo: info.repo,
+        fileName: info.fileName,
+        sizeBytes: info.sizeBytes,
+        updatedAt: info.updatedAt,
+        downloadPath: info.downloadPath,
+        githubReleaseUrl: info.githubReleaseUrl,
+      },
+      200,
+      180
+    );
   }
 
   if (route === 'download') {
     try {
-      const upstream = await fetchDesktopInstallerStream(configuredRepo);
+      const upstream = await fetchDesktopInstallerStream(configuredRepo, githubToken);
       if (upstream.status === 404) {
         return jsonResponse(
           {

@@ -4,6 +4,7 @@
  *
  * Security: Repository slug is strictly read from server-side config (never from user input),
  * and redirect targets are restricted to official GitHub release asset HTTPS hosts.
+ * Supports both Public repos (zero config) and Private repos (via optional GITHUB_TOKEN env var).
  */
 
 export const DEFAULT_GITHUB_REPO = 'f1n1shed199x-glitch/music-conv';
@@ -26,6 +27,7 @@ function isAllowedGithubDownloadUrl(rawUrl: string): string | null {
     const host = parsed.hostname.toLowerCase();
     const allowed =
       host === 'github.com' ||
+      host === 'api.github.com' ||
       host === 'objects.githubusercontent.com' ||
       host === 'release-assets.githubusercontent.com' ||
       host.endsWith('.githubusercontent.com');
@@ -43,9 +45,25 @@ export interface DesktopReleaseInfo {
   updatedAt: string | null;
   downloadPath: string;
   githubReleaseUrl: string;
+  assetApiUrl?: string | null;
 }
 
-export async function fetchDesktopReleaseInfo(configuredRepo?: string): Promise<DesktopReleaseInfo> {
+function buildGithubApiHeaders(githubToken?: string, accept = 'application/vnd.github+json') {
+  const headers: Record<string, string> = {
+    Accept: accept,
+    'User-Agent': USER_AGENT,
+  };
+  const token = (githubToken || '').trim();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export async function fetchDesktopReleaseInfo(
+  configuredRepo?: string,
+  githubToken?: string
+): Promise<DesktopReleaseInfo> {
   const repo = resolveSafeRepo(configuredRepo);
   const githubReleaseUrl = `https://github.com/${repo}/releases/tag/${RELEASE_TAG}`;
   const fallback: DesktopReleaseInfo = {
@@ -63,10 +81,7 @@ export async function fetchDesktopReleaseInfo(configuredRepo?: string): Promise<
   try {
     const apiUrl = `https://api.github.com/repos/${repo}/releases/tags/${RELEASE_TAG}`;
     const res = await fetch(apiUrl, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': USER_AGENT,
-      },
+      headers: buildGithubApiHeaders(githubToken),
       signal: controller.signal,
     });
     if (!res.ok) return fallback;
@@ -74,6 +89,8 @@ export async function fetchDesktopReleaseInfo(configuredRepo?: string): Promise<
     const data = (await res.json()) as {
       published_at?: string;
       assets?: Array<{
+        id?: number;
+        url?: string;
         name?: string;
         size?: number;
         updated_at?: string;
@@ -91,6 +108,7 @@ export async function fetchDesktopReleaseInfo(configuredRepo?: string): Promise<
       updatedAt: matched.updated_at || data.published_at || null,
       downloadPath: '/api/desktop/download',
       githubReleaseUrl,
+      assetApiUrl: typeof matched.url === 'string' ? matched.url : null,
     };
   } catch {
     return fallback;
@@ -99,9 +117,21 @@ export async function fetchDesktopReleaseInfo(configuredRepo?: string): Promise<
   }
 }
 
-export async function fetchDesktopInstallerStream(configuredRepo?: string): Promise<Response> {
+export async function fetchDesktopInstallerStream(
+  configuredRepo?: string,
+  githubToken?: string
+): Promise<Response> {
   const repo = resolveSafeRepo(configuredRepo);
+  const token = (githubToken || '').trim();
+
+  // For private repos with GITHUB_TOKEN, use GitHub Asset API endpoint first
   let currentUrl = `https://github.com/${repo}/releases/download/${RELEASE_TAG}/${ASSET_FILE_NAME}`;
+  if (token) {
+    const info = await fetchDesktopReleaseInfo(repo, token);
+    if (info.assetApiUrl) {
+      currentUrl = info.assetApiUrl;
+    }
+  }
 
   for (let hops = 0; hops < 5; hops++) {
     const safeUrl = isAllowedGithubDownloadUrl(currentUrl);
@@ -109,11 +139,18 @@ export async function fetchDesktopInstallerStream(configuredRepo?: string): Prom
       throw new Error('BLOCKED_RELEASE_HOST');
     }
 
+    const parsed = new URL(safeUrl);
+    // Only send Authorization header to api.github.com, never leak it to S3/CDN redirect targets
+    const headers: Record<string, string> = {
+      'User-Agent': USER_AGENT,
+      Accept: 'application/octet-stream',
+    };
+    if (token && parsed.hostname.toLowerCase() === 'api.github.com') {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
     const resp = await fetch(safeUrl, {
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/octet-stream',
-      },
+      headers,
       redirect: 'manual',
     });
 

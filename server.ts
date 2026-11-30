@@ -115,14 +115,25 @@ async function startServer() {
   });
 
   app.get('/api/desktop/info', async (_req: Request, res: Response) => {
-    const info = await fetchDesktopReleaseInfo(process.env.GITHUB_REPO);
+    const info = await fetchDesktopReleaseInfo(process.env.GITHUB_REPO, process.env.GITHUB_TOKEN);
     res.setHeader('Cache-Control', 'public, max-age=180');
-    res.json(info);
+    res.json({
+      available: info.available,
+      repo: info.repo,
+      fileName: info.fileName,
+      sizeBytes: info.sizeBytes,
+      updatedAt: info.updatedAt,
+      downloadPath: info.downloadPath,
+      githubReleaseUrl: info.githubReleaseUrl,
+    });
   });
 
   app.get('/api/desktop/download', async (_req: Request, res: Response) => {
     try {
-      const upstream = await fetchDesktopInstallerStream(process.env.GITHUB_REPO);
+      const upstream = await fetchDesktopInstallerStream(
+        process.env.GITHUB_REPO,
+        process.env.GITHUB_TOKEN
+      );
       if (upstream.status === 404) {
         res.status(404).json({
           error:

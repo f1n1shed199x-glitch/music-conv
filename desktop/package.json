@@ -5,15 +5,14 @@
   "main": "main.cjs",
   "private": true,
   "scripts": {
-    "prepare:engine": "npx esbuild ../shared/musicEdgeEngine.ts --bundle --platform=node --format=cjs --outfile=musicEdgeEngine.cjs",
-    "prepare:web": "npm --prefix .. run build && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('../dist','dist',{recursive:true});\"",
-    "start": "npm run prepare:engine && npm run prepare:web && electron .",
-    "dist:win": "npm run prepare:engine && npm run prepare:web && electron-builder --win portable"
+    "prepare:desktop": "node prepare.cjs",
+    "start": "npm run prepare:desktop && electron .",
+    "dist:win": "npm run prepare:desktop && electron-builder --win portable"
   },
   "devDependencies": {
     "electron": "^35.1.5",
     "electron-builder": "^26.0.12",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.28.0"
   },
   "build": {
     "appId": "com.ledie.archive.desktop",
@@ -30,6 +29,7 @@
       "dist/**/*"
     ],
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "portable",
