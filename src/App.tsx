@@ -10,6 +10,7 @@ import type {
   OutputAudioFormat,
   WorkflowStep,
 } from './types/music';
+import type { DesktopCdDriveInfo } from './types/desktop';
 import { TopBar } from './components/TopBar';
 import { AccessibilityBar } from './components/AccessibilityBar';
 import { StepProgressBar } from './components/StepProgressBar';
@@ -406,6 +407,120 @@ export default function App() {
     }
   };
 
+  const handleRipDesktopDrive = async (drive: DesktopCdDriveInfo) => {
+    const bridge = window.ledieDesktop;
+    if (!bridge?.isDesktop) return;
+
+    setStep1Error(null);
+    setCdaWarningCount(0);
+    activePresetRef.current = null;
+    setIsReadingFiles(true);
+    setReadStatusText(
+      `正在直接读取光驱 ${drive.driveLetter.length === 1 ? `${drive.driveLetter}:` : drive.volumeLabel} 的无损原声（共 ${drive.trackCount} 首）...`
+    );
+
+    const unsubscribe = bridge.onRipProgress((prog) => {
+      setReadStatusText(
+        `正在从光驱提取第 ${prog.track} / ${prog.total} 首无损原声（${prog.percent}%）...`
+      );
+    });
+
+    try {
+      const ripped = await bridge.ripAudioCd(drive.driveLetter);
+      const parsedTracks: DiscTrackItem[] = [];
+
+      for (let i = 0; i < ripped.tracks.length; i++) {
+        const item = ripped.tracks[i];
+        setReadStatusText(`正在载入第 ${i + 1} / ${ripped.tracks.length} 首原声文件...`);
+        const resp = await fetch(item.fileUrl);
+        if (!resp.ok) {
+          throw new Error('读取光盘临时音轨失败');
+        }
+        const blob = await resp.blob();
+        const file = new File([blob], item.fileName, { type: 'audio/wav' });
+        parsedTracks.push({
+          id: `cd-${Date.now()}-${item.trackNumber}`,
+          trackNumber: item.trackNumber,
+          originalFileName: item.fileName,
+          title: `光盘音轨 ${String(item.trackNumber).padStart(2, '0')}`,
+          artist: '待自动识别',
+          durationSec: item.durationSec,
+          displayDurationSec: item.durationSec,
+          selected: true,
+          file,
+        });
+      }
+
+      revokeConvertedUrls();
+      setConvertedFiles([]);
+      setTracks(parsedTracks);
+      setCandidates([]);
+      setSelectedCandidateId(null);
+
+      // Step 2: Try exact MusicBrainz DiscID auto-recognition first!
+      let discMatched = null;
+      if (ripped.discId) {
+        setReadStatusText('光盘提取完成！正在通过光盘指纹自动精准识别专辑和歌名...');
+        discMatched = await bridge.lookupDiscId(ripped.discId).catch(() => null);
+      }
+
+      if (discMatched) {
+        setAlbum({
+          title: discMatched.title,
+          artist: discMatched.artist,
+          year: discMatched.year,
+          genre: discMatched.genre,
+          coverUrl: discMatched.coverUrl,
+          sourceLabel: '已通过光盘指纹自动精准匹配',
+        });
+        setSearchQuery(`${discMatched.artist} ${discMatched.title}`.trim());
+        setTracks(
+          parsedTracks.map((tr, idx) => {
+            const matchedMeta = discMatched.tracks?.[idx];
+            if (!matchedMeta) return { ...tr, artist: discMatched.artist };
+            return {
+              ...tr,
+              title: matchedMeta.title,
+              artist: matchedMeta.artist || discMatched.artist,
+              displayDurationSec: matchedMeta.durationSec || tr.displayDurationSec,
+            };
+          })
+        );
+        setCurrentStep(2);
+      } else {
+        const cleanLabel = (ripped.volumeLabel || '').trim();
+        const genericLabels = ['audio cd', 'cd', 'cdaudio', 'music'];
+        const inferred =
+          cleanLabel && !genericLabels.includes(cleanLabel.toLowerCase()) ? cleanLabel : '';
+        setSearchQuery(inferred);
+        setAlbum({
+          title: inferred || '我的音乐光盘',
+          artist: '待自动识别',
+          year: '',
+          genre: '经典音乐',
+          coverUrl: null,
+          sourceLabel: inferred
+            ? '正在联网匹配资料库...'
+            : '光盘原声已无损提取！输入歌手或专辑名即可一键配齐歌名',
+        });
+        setCurrentStep(2);
+        if (inferred) {
+          void runOnlineMetadataLookup(inferred, parsedTracks, null);
+        }
+      }
+    } catch (err) {
+      setStep1Error(
+        err instanceof Error
+          ? err.message
+          : '直接读取光驱失败，请确认光盘已放稳且无严重划痕后重试。'
+      );
+    } finally {
+      unsubscribe();
+      setIsReadingFiles(false);
+      setReadStatusText('');
+    }
+  };
+
   const handleLoadSampleDisc = (preset: SampleDiscPreset) => {
     setStep1Error(null);
     setCdaWarningCount(0);
@@ -586,6 +701,7 @@ export default function App() {
                     cdaWarningCount={cdaWarningCount}
                     errorMessage={step1Error}
                     onFilesSelected={handleFilesSelected}
+                    onRipDesktopDrive={(drive) => void handleRipDesktopDrive(drive)}
                     onLoadSampleDisc={handleLoadSampleDisc}
                     onDismissCdaWarning={() => setCdaWarningCount(0)}
                     onOpenOnlineSearch={() => setActiveTab('search')}

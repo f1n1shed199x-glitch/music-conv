@@ -1,0 +1,60 @@
+name: Build Windows Desktop App (.exe)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'shared/**'
+      - 'desktop/**'
+      - 'package.json'
+      - 'vite.config.ts'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install web dependencies & build frontend
+        run: |
+          npm install
+          npm run build
+
+      - name: Install desktop Electron dependencies & package Windows Portable .exe
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:win
+
+      - name: Upload Windows Portable .exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeDie-Archive-Windows-Desktop-EXE
+          path: desktop/release/LeDie-Archive-Windows-Portable.exe
+          retention-days: 30
+
+      - name: Publish to rolling GitHub Release (desktop-latest) for direct webpage download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "desktop-latest"
+          $exe = "desktop/release/LeDie-Archive-Windows-Portable.exe"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $exe --title "乐碟珍藏 Windows 桌面便携版（最新）" --notes "自动构建的 Windows 便携版，支持直接读取光驱 .cda 音乐光盘并转为无损 FLAC / WAV / 320k MP3。"
+          } else {
+            gh release upload $tag $exe --clobber
+          }

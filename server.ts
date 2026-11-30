@@ -13,6 +13,11 @@ import {
   MAX_AUDIO_PROXY_BYTES,
   sanitizeAudioUrl,
 } from './shared/musicEdgeEngine';
+import {
+  ASSET_FILE_NAME,
+  fetchDesktopInstallerStream,
+  fetchDesktopReleaseInfo,
+} from './shared/desktopReleaseProxy';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -105,6 +110,49 @@ async function startServer() {
     } catch {
       if (!res.headersSent) {
         res.status(502).json({ error: '获取在线音频失败，请稍后重试' });
+      }
+    }
+  });
+
+  app.get('/api/desktop/info', async (_req: Request, res: Response) => {
+    const info = await fetchDesktopReleaseInfo(process.env.GITHUB_REPO);
+    res.setHeader('Cache-Control', 'public, max-age=180');
+    res.json(info);
+  });
+
+  app.get('/api/desktop/download', async (_req: Request, res: Response) => {
+    try {
+      const upstream = await fetchDesktopInstallerStream(process.env.GITHUB_REPO);
+      if (upstream.status === 404) {
+        res.status(404).json({
+          error:
+            'Windows 桌面版安装包尚未生成，请先在 GitHub 仓库的 Actions 页面运行一次“Build Windows Desktop App (.exe)”构建任务。',
+        });
+        return;
+      }
+      if (!upstream.ok || !upstream.body) {
+        res.status(502).json({ error: '暂时无法拉取 Windows 桌面版安装包，请稍后重试。' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'application/vnd.microsoft.portable-executable');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${ASSET_FILE_NAME}"; filename*=UTF-8''${encodeURIComponent(
+          '乐碟珍藏-Windows桌面版.exe'
+        )}`
+      );
+      const len = upstream.headers.get('content-length');
+      if (len) res.setHeader('Content-Length', len);
+      res.setHeader('Cache-Control', 'public, max-age=300');
+
+      const nodeStream = Readable.fromWeb(
+        upstream.body as unknown as import('stream/web').ReadableStream
+      );
+      await pipeline(nodeStream, res);
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({ error: '下载服务暂时不可用，请稍后重试。' });
       }
     }
   });
