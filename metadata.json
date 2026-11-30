@@ -1,0 +1,6 @@
+{
+  "name": "乐碟珍藏 - 老年友好无损音乐光盘转存助手",
+  "description": "专为老年人打造的大字体、高对比度无损音乐光盘转存工具，自动联网获取音乐数据库专辑与曲目信息，提供全程图文与语音操作向导，零技术门槛珍藏无损音乐。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

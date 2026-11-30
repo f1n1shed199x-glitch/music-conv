@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ui-scale: 1;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-size: calc(16px * var(--ui-scale));
+    scroll-behavior: smooth;
+  }
+
+  html[data-font-scale="large"] {
+    --ui-scale: 1;
+  }
+
+  html[data-font-scale="xlarge"] {
+    --ui-scale: 1.15;
+  }
+
+  html[data-font-scale="xxlarge"] {
+    --ui-scale: 1.28;
+  }
+
+  body {
+    line-height: 1.65;
+    overflow-x: hidden;
+  }
+
+  /* High-visibility monochrome focus ring for senior keyboard & mouse accessibility */
+  :focus-visible {
+    outline: 3px solid #18181B;
+    outline-offset: 3px;
+  }
+
+  .dark :focus-visible {
+    outline: 3px solid #F4F4F5;
+    outline-offset: 3px;
+  }
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
